@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Загрузка в IPFS</title>
+  <style>
+    body { max-width: 650px; margin: 40px auto; padding: 0 16px; font-family: sans-serif; }
+    #drop { border: 1px dashed gray; padding: 20px; }
+    li { margin-bottom: 12px; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>Загрузка в IPFS</h1>
+  <div id="drop">
+    <p>Выберите файлы или перетащите их сюда.</p>
+    <input type="file" multiple>
+  </div>
+  <ul aria-live="polite"></ul>
+
+  <script>
+    const input = document.querySelector('input');
+    const drop = document.getElementById('drop');
+    const list = document.querySelector('ul');
+
+    input.onchange = () => {
+      upload([...input.files]);
+      input.value = '';
+    };
+    drop.ondragover = event => event.preventDefault();
+    drop.ondrop = event => {
+      event.preventDefault();
+      upload([...event.dataTransfer.files]);
+    };
+
+    async function upload(files) {
+      for (const file of files) {
+        const item = document.createElement('li');
+        item.textContent = file.name + ' — загрузка…';
+        list.append(item);
+
+        const body = new FormData();
+        body.append('file', file);
+        try {
+          const response = await fetch('/files', { method: 'PUT', body });
+          if (response.status === 503) {
+            item.textContent = file.name + ' — вторая копия не подтверждена';
+            continue;
+          }
+          if (!response.ok) throw new Error();
+
+          const { cid } = await response.json();
+          const link = document.createElement('a');
+          link.href = '/files/' + cid;
+          link.download = file.name;
+          link.textContent = 'Скачать';
+          item.textContent = file.name + ' — CID: ' + cid + ' ';
+          item.append(link);
+        } catch {
+          item.textContent = file.name + ' — ошибка загрузки';
+        }
+      }
+    }
+  </script>
+</body>
+</html>

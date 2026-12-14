@@ -1,0 +1,43 @@
+openapi: 3.0.3
+info: {title: IPFS-нода, version: 1.0.0}
+servers:
+  - url: http://127.0.0.1:8001
+  - url: http://127.0.0.1:8002
+paths:
+  /files:
+    put:
+      summary: Загрузить файл
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: CID файла}
+        '400': {description: Нет поля file}
+        '503': {description: Репликация не подтверждена}
+  /files/{cid}:
+    get:
+      summary: Скачать файл
+      parameters:
+        - {name: cid, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Файл}
+  /manifests/{cid}:
+    get:
+      summary: Получить манифест
+      parameters:
+        - {name: cid, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Список CID чанков в порядке сборки}
+  /blocks/{cid}:
+    get:
+      summary: Скачать блок
+      parameters:
+        - {name: cid, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Блок}

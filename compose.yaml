@@ -1,0 +1,64 @@
+x-node: &node
+  build: .
+
+x-postgres: &postgres
+  image: postgres:16
+  environment:
+    POSTGRES_DB: ipfs
+    POSTGRES_PASSWORD: postgres
+  healthcheck:
+    test: pg_isready -h localhost -U postgres -d ipfs
+    interval: 2s
+    retries: 30
+
+services:
+  ipfs-node-1:
+    <<: *node
+    ports:
+      - "127.0.0.1:${NODE1_PORT:-8001}:5000"
+    environment:
+      NODE_NAME: ipfs-node-1
+      IPFS_PEER: http://ipfs-node-2:5000
+      DATABASE_URL: postgresql://postgres:postgres@postgres-1:5432/ipfs
+    depends_on:
+      postgres-1:
+        condition: service_healthy
+
+  postgres-1:
+    <<: *postgres
+    volumes:
+      - data-1:/var/lib/postgresql/data
+
+  ipfs-node-2:
+    <<: *node
+    ports:
+      - "127.0.0.1:${NODE2_PORT:-8002}:5000"
+    environment:
+      NODE_NAME: ipfs-node-2
+      IPFS_PEER: http://ipfs-node-1:5000
+      DATABASE_URL: postgresql://postgres:postgres@postgres-2:5432/ipfs
+    depends_on:
+      postgres-2:
+        condition: service_healthy
+
+  postgres-2:
+    <<: *postgres
+    volumes:
+      - data-2:/var/lib/postgresql/data
+
+  uploader:
+    build: .
+    command: ["/app/.venv/bin/python", "uploader/app.py"]
+    ports:
+      - "127.0.0.1:${UPLOADER_PORT:-8000}:5000"
+    environment:
+      IPFS_NODE: http://ipfs-node-1:5000
+    volumes:
+      - ./uploader:/app/uploader:ro
+    depends_on:
+      - ipfs-node-1
+      - ipfs-node-2
+
+volumes:
+  data-1:
+  data-2:

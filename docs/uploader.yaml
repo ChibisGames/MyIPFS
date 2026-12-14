@@ -1,0 +1,36 @@
+openapi: 3.0.3
+info: {title: Uploader, version: 1.0.0}
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /:
+    get:
+      responses:
+        '200': {description: Страница загрузки}
+  /files:
+    put:
+      summary: Загрузить файл
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: CID файла}
+        '400': {description: Нет поля file}
+        '502': {description: Нода недоступна}
+        '503': {description: Репликация не подтверждена}
+  /files/{cid}:
+    get:
+      summary: Скачать файл
+      parameters:
+        - {name: cid, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Файл}
+        '400': {description: Неверный CID}
+        '404': {description: Файл не найден}
+        '502': {description: Нода недоступна}
