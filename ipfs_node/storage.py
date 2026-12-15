@@ -29,6 +29,17 @@ def split_file(data):
     return blocks, {"chunks": chunks}
 
 
+def distribute(blocks, nodes):
+    # Назначаем каждый уникальный блок двум соседним нодам по кругу,
+    # более сложную структуру мб потом.
+    parts = {node: {} for node in nodes}
+    for i, (key, block) in enumerate(blocks.items()):
+        for offset in (0, 1):
+            node = nodes[(i + offset) % len(nodes)]
+            parts[node][key] = block
+    return parts
+
+
 def assemble_file(manifest, get_block):
     return b"".join(get_block(key) for key in manifest["chunks"])
 

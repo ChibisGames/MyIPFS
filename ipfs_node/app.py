@@ -1,8 +1,10 @@
+import json
+
 import psycopg
 from flask import Flask, Response, abort, g, request
 
 from ipfs_node import database, replication
-from ipfs_node.storage import assemble_file, manifest_cid, split_file, valid_cid, verified
+from ipfs_node.storage import CHUNK_SIZE, assemble_file, manifest_cid, split_file, valid_cid, verified
 
 app = Flask(__name__, static_folder=None)
 
@@ -11,19 +13,42 @@ def internal():
     return request.headers.get("X-Replication") == "true"
 
 
+def receive_part():
+    key = request.headers.get("X-Manifest-CID")
+    if not valid_cid(key) or "manifest" not in request.files:
+        abort(400)
+    try:
+        manifest = json.load(request.files["manifest"])
+    except ValueError:
+        abort(400)
+    if not verified("manifests", key, manifest):
+        abort(400)
+
+    expected = set(manifest["chunks"])
+    blocks = {}
+    for cid, file in request.files.items():
+        if cid == "manifest":
+            continue
+        block = file.read()
+        if cid not in expected or len(block) > CHUNK_SIZE or not verified("blocks", cid, block):
+            abort(400)
+        blocks[cid] = block
+    database.save_file(blocks, key, manifest)
+    return {"cid": key}, 201
+
+
 @app.put("/files")
 def upload():
+    if internal():
+        return receive_part()
     if "file" not in request.files:
         return {"error": "Expected multipart field file"}, 400
-    data = request.files["file"].read()
-    blocks, manifest = split_file(data)
+    blocks, manifest = split_file(request.files["file"].read())
     key = manifest_cid(manifest)
-    database.save_file(blocks, key, manifest)
-
-    if not internal():
-        confirmed = replication.replicate(data, key)
-        if replication.IPFS_PEER and not confirmed:
-            return {"error": "No replica confirmed", "cid": key}, 503
+    local, confirmed = replication.replicate(blocks, key, manifest)
+    database.save_file(local, key, manifest)
+    if replication.IPFS_PEER and not confirmed:
+        return {"error": "No replica confirmed", "cid": key}, 503
     return {"cid": key}, 201
 
 

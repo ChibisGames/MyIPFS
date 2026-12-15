@@ -1,42 +1,74 @@
+import json
 import os
 import socket
 from itertools import count
 
 import requests
 
-from ipfs_node.storage import verified
+from ipfs_node.storage import distribute, verified
 
 NODE_NAME = os.environ["NODE_NAME"]
 IPFS_PEER = os.getenv("IPFS_PEER", "").rstrip("/")
+OWN = f"http://{NODE_NAME}:5000"
 HEADERS = {"X-Replication": "true"}
 
 
 def discover_peers():
-    own = f"http://{NODE_NAME}:5000"
-    peers = [IPFS_PEER] if IPFS_PEER and IPFS_PEER != own else []
+    missing = 0
+    peers = [IPFS_PEER] if IPFS_PEER and IPFS_PEER != OWN else []
     for i in count(1):
         name = f"ipfs-node-{i}"
         try:
             socket.gethostbyname(name)
         except socket.gaierror:
-            break
+            # Одна нода может быть выключена между двумя работающими.
+            missing += 1
+            if missing == 2:
+                break
+            continue
+        missing = 0
         url = f"http://{name}:5000"
-        if url != own and url not in peers:
+        if url != OWN and url not in peers:
             peers.append(url)
     return peers
 
 
-def replicate(data, key):
-    for url in discover_peers():
-        try:
-            response = requests.put(
-                f"{url}/files", files={"file": ("file", data)}, headers=HEADERS, timeout=10
-            )
-            if response.status_code == 201 and response.json() == {"cid": key}:
-                return True
-        except requests.RequestException:
-            continue
-    return False
+def send_batch(url, key, manifest, blocks):
+    # CID блока служит именем поля multipart.
+    # Манифест передаём даже без блоков.
+    files = {"manifest": ("manifest.json", json.dumps(manifest))}
+    files.update({cid: ("block", data) for cid, data in blocks.items()})
+    try:
+        response = requests.put(
+            f"{url}/files", files=files, headers={**HEADERS, "X-Manifest-CID": key}, timeout=10
+        )
+        return response.status_code == 201 and response.json() == {"cid": key}
+    except requests.RequestException:
+        return False
+
+
+def send_part(url, key, manifest, blocks):
+    # Ограничиваем размер запроса 64 блоками.
+    keys = list(blocks)
+    if not keys:
+        return send_batch(url, key, manifest, {})
+    for start in range(0, len(keys), 64):
+        batch = {cid: blocks[cid] for cid in keys[start:start + 64]}
+        if not send_batch(url, key, manifest, batch):
+            return False
+    return True
+
+
+def replicate(blocks, key, manifest):
+    peers = discover_peers()
+    while peers:
+        parts = distribute(blocks, sorted([OWN, *peers]))
+        failed = [url for url in peers if not send_part(url, key, manifest, parts[url])]
+        if not failed:
+            return parts[OWN], True
+        # Перераспределяем блоки только между оставшимися нодами.
+        peers = [url for url in peers if url not in failed]
+    return blocks, False
 
 
 def fetch(peers, kind, key):

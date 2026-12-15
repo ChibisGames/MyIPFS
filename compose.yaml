@@ -46,6 +46,23 @@ services:
     volumes:
       - data-2:/var/lib/postgresql/data
 
+  ipfs-node-3:
+    <<: *node
+    ports:
+      - "127.0.0.1:${NODE3_PORT:-8003}:5000"
+    environment:
+      NODE_NAME: ipfs-node-3
+      IPFS_PEER: http://ipfs-node-1:5000
+      DATABASE_URL: postgresql://postgres:postgres@postgres-3:5432/ipfs
+    depends_on:
+      postgres-3:
+        condition: service_healthy
+
+  postgres-3:
+    <<: *postgres
+    volumes:
+      - data-3:/var/lib/postgresql/data
+
   uploader:
     build: .
     command: ["/app/.venv/bin/python", "uploader/app.py"]
@@ -58,7 +75,9 @@ services:
     depends_on:
       - ipfs-node-1
       - ipfs-node-2
+      - ipfs-node-3
 
 volumes:
   data-1:
   data-2:
+  data-3:
